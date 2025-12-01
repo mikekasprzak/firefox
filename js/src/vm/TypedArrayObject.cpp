@@ -5641,7 +5641,7 @@ static void ToBase64(TypedArrayObject* tarray, size_t length, Alphabet alphabet,
 
 template <typename Ops>
 static void ToBase64(TypedArrayObject* tarray, size_t length, Alphabet alphabet,
-                     OmitPadding omitPadding, mozilla::StringBuffer& _sb) {
+                     OmitPadding omitPadding, mozilla::StringBuffer* _sb) {
   const auto& base64Chars = alphabet == Alphabet::Base64
                                 ? Base64::Encode::Base64
                                 : Base64::Encode::Base64Url;
@@ -5652,7 +5652,7 @@ static void ToBase64(TypedArrayObject* tarray, size_t length, Alphabet alphabet,
 
   // MK
   uint32_t index = 0;
-  char* sb = static_cast<char*>(_sb.Data());
+  char* sb = static_cast<char*>(_sb->Data());
 
   // Our implementation directly converts the bytes to their string
   // representation instead of first collecting them into an intermediate list.
@@ -5851,18 +5851,20 @@ static bool uint8array_toBase64(JSContext* cx, const CallArgs& args) {
     return false;
   }
 
-  JSStringBuilder sb(cx);
-  if (!sb.reserve(outLength.value())) {
-    return false;
-  }
+  //JSStringBuilder sb(cx);
+  //if (!sb.reserve(outLength.value())) {
+  //  return false;
+  //}
+  //
+  RefPtr<mozilla::StringBuffer> buffer = mozilla::StringBuffer::Alloc(outLength.value());
 
   // Steps 9-10.
   if (tarray->isSharedMemory()) {
-    ToBase64<SharedOps>(tarray, *length, alphabet, omitPadding, sb);
+    ToBase64<SharedOps>(tarray, *length, alphabet, omitPadding, buffer);
   } else {
-    ToBase64<UnsharedOps>(tarray, *length, alphabet, omitPadding, sb);
+    ToBase64<UnsharedOps>(tarray, *length, alphabet, omitPadding, buffer);
   }
-
+/*
   MOZ_ASSERT(sb.length() == outLength.value(), "all characters were written");
 
   // Step 11.
@@ -5870,8 +5872,15 @@ static bool uint8array_toBase64(JSContext* cx, const CallArgs& args) {
   if (!str) {
     return false;
   }
+  */
 
-  args.rval().setString(str);
+  //args.rval().setString(str);
+
+  //JSString* s = ToString<CanGC>(cx, buffer);
+
+  //args.rval().setString(s);
+  Rooted<JSString::OwnedChars<Latin1Char>> owned(cx, std::move(buffer), length);
+  args.rval().setString(JSLinearString::new_<CanGC, Latin1Char>(cx, &owned, js::gc::Heap::Default));
   return true;
 }
 
