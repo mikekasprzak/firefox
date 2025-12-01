@@ -5638,6 +5638,165 @@ static void ToBase64(TypedArrayObject* tarray, size_t length, Alphabet alphabet,
   }
 }
 
+
+template <typename Ops>
+static void ToBase64(TypedArrayObject* tarray, size_t length, Alphabet alphabet,
+                     OmitPadding omitPadding, mozilla::StringBuffer& _sb) {
+  const auto& base64Chars = alphabet == Alphabet::Base64
+                                ? Base64::Encode::Base64
+                                : Base64::Encode::Base64Url;
+
+  auto encode = [&base64Chars](uint32_t value) {
+    return base64Chars[value & 0x3f];
+  };
+
+  // MK
+  uint32_t index = 0;
+  char* sb = static_cast<char*>(_sb.Data());
+
+  // Our implementation directly converts the bytes to their string
+  // representation instead of first collecting them into an intermediate list.
+  auto data = Ops::extract(tarray).template cast<uint8_t*>();
+  auto toRead = length;
+
+  if (toRead >= 12) {
+    // Align |data| to uint32_t.
+    if (MOZ_UNLIKELY(data.unwrapValue() & 3)) {
+      // Performs at most three iterations until |data| is aligned, reading up
+      // to nine bytes.
+      while (data.unwrapValue() & 3) {
+        // Combine three input bytes into a single uint24 value.
+        auto byte0 = Ops::load(data++);
+        auto byte1 = Ops::load(data++);
+        auto byte2 = Ops::load(data++);
+        auto u24 = (uint32_t(byte0) << 16) | (uint32_t(byte1) << 8) | byte2;
+
+        // Encode the uint24 value as base64.
+        char chars[] = {
+            encode(u24 >> 18),
+            encode(u24 >> 12),
+            encode(u24 >> 6),
+            encode(u24 >> 0),
+        };
+        //sb.infallibleAppend(chars, sizeof(chars));
+        char* chars_ptr = chars;
+        sb[index++] = *(chars_ptr++);
+        sb[index++] = *(chars_ptr++);
+        sb[index++] = *(chars_ptr++);
+        sb[index++] = *(chars_ptr++);
+
+        MOZ_ASSERT(toRead >= 3);
+        toRead -= 3;
+      }
+    }
+
+    auto data32 = data.template cast<uint32_t*>();
+    for (; toRead >= 12; toRead -= 12) {
+      // Read three 32-bit words.
+      auto word0 = mozilla::NativeEndian::swapToBigEndian(Ops::load(data32++));
+      auto word1 = mozilla::NativeEndian::swapToBigEndian(Ops::load(data32++));
+      auto word2 = mozilla::NativeEndian::swapToBigEndian(Ops::load(data32++));
+
+      // Split into four uint24 values.
+      auto u24_0 = word0 >> 8;
+      auto u24_1 = (word0 << 16) | (word1 >> 16);
+      auto u24_2 = (word1 << 8) | (word2 >> 24);
+      auto u24_3 = word2;
+
+      // Encode the uint24 values as base64 and write in blocks of eight
+      // characters.
+      char chars1[] = {
+          encode(u24_0 >> 18), encode(u24_0 >> 12),
+          encode(u24_0 >> 6),  encode(u24_0 >> 0),
+
+          encode(u24_1 >> 18), encode(u24_1 >> 12),
+          encode(u24_1 >> 6),  encode(u24_1 >> 0),
+      };
+      //sb.infallibleAppend(chars1, sizeof(chars1));
+      char* chars1_ptr = chars1;
+      sb[index++] = *(chars1_ptr++);
+      sb[index++] = *(chars1_ptr++);
+      sb[index++] = *(chars1_ptr++);
+      sb[index++] = *(chars1_ptr++);
+      sb[index++] = *(chars1_ptr++);
+      sb[index++] = *(chars1_ptr++);
+      sb[index++] = *(chars1_ptr++);
+      sb[index++] = *(chars1_ptr++);
+
+      char chars2[] = {
+          encode(u24_2 >> 18), encode(u24_2 >> 12),
+          encode(u24_2 >> 6),  encode(u24_2 >> 0),
+
+          encode(u24_3 >> 18), encode(u24_3 >> 12),
+          encode(u24_3 >> 6),  encode(u24_3 >> 0),
+      };
+      //sb.infallibleAppend(chars2, sizeof(chars2));
+      char* chars2_ptr = chars2;
+      sb[index++] = *(chars2_ptr++);
+      sb[index++] = *(chars2_ptr++);
+      sb[index++] = *(chars2_ptr++);
+      sb[index++] = *(chars2_ptr++);
+      sb[index++] = *(chars2_ptr++);
+      sb[index++] = *(chars2_ptr++);
+      sb[index++] = *(chars2_ptr++);
+      sb[index++] = *(chars2_ptr++);
+    }
+    data = data32.template cast<uint8_t*>();
+  }
+
+  for (; toRead >= 3; toRead -= 3) {
+    // Combine three input bytes into a single uint24 value.
+    auto byte0 = Ops::load(data++);
+    auto byte1 = Ops::load(data++);
+    auto byte2 = Ops::load(data++);
+    auto u24 = (uint32_t(byte0) << 16) | (uint32_t(byte1) << 8) | byte2;
+
+    // Encode the uint24 value as base64.
+    char chars[] = {
+        encode(u24 >> 18),
+        encode(u24 >> 12),
+        encode(u24 >> 6),
+        encode(u24 >> 0),
+    };
+    //sb.infallibleAppend(chars, sizeof(chars));
+    char* chars_ptr = chars;
+    sb[index++] = *(chars_ptr++);
+    sb[index++] = *(chars_ptr++);
+    sb[index++] = *(chars_ptr++);
+    sb[index++] = *(chars_ptr++);
+  }
+
+  // Trailing two and one element bytes are optionally padded with '='.
+  if (toRead == 2) {
+    // Combine two input bytes into a single uint24 value.
+    auto byte0 = Ops::load(data++);
+    auto byte1 = Ops::load(data++);
+    auto u24 = (uint32_t(byte0) << 16) | (uint32_t(byte1) << 8);
+
+    // Encode the uint24 value as base64, optionally including padding.
+    sb[index++] = encode(u24 >> 18);
+    sb[index++] = encode(u24 >> 12);
+    sb[index++] = encode(u24 >> 6);
+    if (omitPadding == OmitPadding::No) {
+      sb[index++] = '=';
+    }
+  } else if (toRead == 1) {
+    // Combine one input byte into a single uint24 value.
+    auto byte0 = Ops::load(data++);
+    auto u24 = uint32_t(byte0) << 16;
+
+    // Encode the uint24 value as base64, optionally including padding.
+    sb[index++] = encode(u24 >> 18);
+    sb[index++] = encode(u24 >> 12);
+    if (omitPadding == OmitPadding::No) {
+      sb[index++] = '=';
+      sb[index++] = '=';
+    }
+  } else {
+    MOZ_ASSERT(toRead == 0);
+  }
+}
+
 /**
  * Uint8Array.prototype.toBase64 ( [ options ] )
  *
