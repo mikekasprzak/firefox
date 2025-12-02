@@ -233,6 +233,18 @@ class StringBuilder {
     return isLatin1() ? latin1Chars().reserve(lenWithHeader.value())
                       : twoByteChars().reserve(lenWithHeader.value());
   }
+  [[nodiscard]] bool reservePrecise(size_t len) {
+    auto lenWithHeader = mozilla::CheckedInt<size_t>(len) + numHeaderChars_;
+    if (MOZ_UNLIKELY(!lenWithHeader.isValid())) {
+      ReportAllocationOverflow(maybeCx_);
+      return false;
+    }
+    if (len > reservedExclHeader_) {
+      reservedExclHeader_ = len;
+    }
+    return isLatin1() ? latin1Chars().initCapacity(lenWithHeader.value())
+                      : twoByteChars().initCapacity(lenWithHeader.value());
+  }
   [[nodiscard]] bool growByUninitialized(size_t incr) {
     auto newLenWithHeader =
         mozilla::CheckedInt<size_t>(length()) + numHeaderChars_ + incr;

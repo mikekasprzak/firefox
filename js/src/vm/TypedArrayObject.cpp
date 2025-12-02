@@ -5693,7 +5693,7 @@ static bool uint8array_toBase64(JSContext* cx, const CallArgs& args) {
   }
 
   JSStringBuilder sb(cx);
-  if (!sb.reserve(outLength.value())) {
+  if (!sb.reservePrecise(outLength.value()+1)) {
     return false;
   }
 
