@@ -5569,23 +5569,20 @@ static void ToBase64(TypedArrayObject* tarray, size_t length, Alphabet alphabet,
 
       // Encode the uint24 values as base64 and write in blocks of eight
       // characters.
-      char chars1[] = {
+      char chars[] = {
           encode(u24_0 >> 18), encode(u24_0 >> 12),
           encode(u24_0 >> 6),  encode(u24_0 >> 0),
 
           encode(u24_1 >> 18), encode(u24_1 >> 12),
           encode(u24_1 >> 6),  encode(u24_1 >> 0),
-      };
-      sb.infallibleAppend(chars1, sizeof(chars1));
 
-      char chars2[] = {
           encode(u24_2 >> 18), encode(u24_2 >> 12),
           encode(u24_2 >> 6),  encode(u24_2 >> 0),
 
           encode(u24_3 >> 18), encode(u24_3 >> 12),
           encode(u24_3 >> 6),  encode(u24_3 >> 0),
       };
-      sb.infallibleAppend(chars2, sizeof(chars2));
+      sb.infallibleAppend(chars, sizeof(chars));
     }
     data = data32.template cast<uint8_t*>();
   }
